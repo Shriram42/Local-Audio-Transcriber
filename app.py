@@ -2,13 +2,6 @@ import streamlit as stream
 from faster_whisper import WhisperModel
 import os
 
-@stream.cache_resource
-def load_model():
-    return WhisperModel("base", device="cpu", compute_type="int8")
-
-model = load_model()
-
-#2 - website interface
 
 stream.set_page_config (
     page_title = 'Local Audio Transcriber',
@@ -16,46 +9,85 @@ stream.set_page_config (
     layout = 'centered'
 )
 
+@stream.cache_resource
+def load_model(size):
+    return WhisperModel(size, device="cpu", compute_type="int8")
+
 stream.title("Local Audio Transcriber")
-stream.write("Upload a file")
 
 model_size = stream.selectbox('Select Model', options=['tiny', 'base', 'small'])
+model = load_model(model_size)
 
-#3 - file upload
+task_type = stream.selectbox("Select mode", options=["Transcribe (Original Language)", "Translate to English"])
+
+if task_type == "Translate to English":
+    mode =  'translate'
+else:
+    mode = 'transcribe'
+
+
 uploaded = stream.file_uploader("Choose an audio file...", type=["mp3", "wav", "m4a", "mov", "mp4", "ogg"])
+recorded = stream.audio_input("Or record with microphone", sample_rate=48000)
 
-if uploaded is not None:
+audio_source = uploaded or recorded
 
-    progress_bar = stream.progress(0)
+if audio_source is not None:
 
-    with stream.spinner("Processing audio locally... Please wait."):
-        try:
-            temp_filename = f"temp_{uploaded.name}"
-            with open(temp_filename, "wb") as f:
-                f.write(uploaded.read())
+    file_id = f"{audio_source.name}_{audio_source.size}_{mode}_{model_size}"
 
-                segments, info = model.transcribe(temp_filename, beam_size=5)
+    stream.subheader('')
+    live_box = stream.empty()
 
-                text_result = ""
+    if stream.session_state.get("last_file") != file_id:
+        with stream.spinner("Processing audio... Please wait."):
+            try:
+                temp_filename = f"temp_{audio_source.name}"
+                with open(temp_filename, "wb") as f:
+                    f.write(audio_source.read())
+
+                stream.subheader('Live Transcript:')
+                live_box = stream.empty()
+
+                segments, info = model.transcribe(temp_filename, beam_size=5, task=mode)
+
+                text_result = ''
+                total_duration = info.duration
+
+                progress_bar = stream.progress(0, text="0%")
+
                 for segment in segments:
                     text_result += segment.text + " "
-                    progress_bar.progress(100)
-            
-            # Clean up the temporary file
-                stream.success("Transcription Complete!")
-                stream.write(f"**Detected Language:** {info.language} (Confidence: {info.language_probability:.2f})")
-                stream.subheader("Resulting Text:")
-                stream.write(text_result)
+                    live_box.write(text_result)
 
-                stream.download_button(
-                    label = 'Download Transcript',
-                    data = text_result,
-                    file_name = f'{uploaded.name}.txt',
-                    mime = 'text/plain'
-                )
+                    percent = min(int((segment.end / total_duration) * 100), 100)
+                    progress_bar.progress(percent, text=f"{percent}%")
+                    
+                progress_bar.progress(100, text="100%")
 
+                
+                stream.session_state["last_file"] = file_id
+                stream.session_state["transcript"] = text_result
+                stream.session_state["language"] = info.language
+                stream.session_state["probability"] = info.language_probability
 
-        except Exception as e:
-            stream.error(f'An Error occured: {e}')
+            except Exception as e:
+                stream.error(f'An Error occurred: {e}')
 
+            finally:
+                if os.path.exists(temp_filename):
+                    os.remove(temp_filename)
 
+    
+    if stream.session_state.get("last_file") == file_id:
+        stream.success("Transcription Complete!")
+        stream.write(f"**Detected Language:** {stream.session_state['language']} (Confidence: {stream.session_state['probability']:.2f})")
+        
+        stream.subheader("Download:")
+        live_box.write(stream.session_state["transcript"])
+
+        stream.download_button(
+            label='Download Transcript',
+            data=stream.session_state["transcript"],
+            file_name=f'{audio_source.name}.txt',
+            mime='text/plain'
+        )
