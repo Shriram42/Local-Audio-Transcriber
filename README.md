@@ -7,6 +7,7 @@ It uses the Faster-Whisper model to process audio locally on the CPU, eliminatin
 
 ## Features
  - Audio file uploads
+ - Speak to Text
  - Support for MP3, WAV, M4A, MP4, MOV, and OGG formats
  - Local speech-to-text processing
  - Language confidence reporting
@@ -20,7 +21,7 @@ It uses the Faster-Whisper model to process audio locally on the CPU, eliminatin
 
 ## Installation
 ### 1. Clone the repository
-git clone YOUR_REPOSITORY_URL
+gh repo clone Shriram42/Local-Audio-Transcriber
 
 ### 2. Navigate to the project folder
 
